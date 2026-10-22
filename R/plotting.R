@@ -399,3 +399,32 @@ plot_cluster_pies <- function(d, title) {
       plot.title = ggplot2::element_text(face = "bold")
     )
 }
+
+# Heatmap of a sweep_cluster_parameters() result: tiles coloured by median
+# resampling ARI, labelled with the number of clusters retaining more than
+# min_cluster_size respondents. Grey tiles mark settings where the ARI is
+# meaningless: undefined in some iterations (partition collapsed to a single
+# cluster), or fewer than two valid clusters, where agreement is trivial.
+plot_sweep_heatmap <- function(sweep_result) {
+  viridis_hex <- scales::viridis_pal()(100)
+  get_label_col <- function(ari) {
+    idx <- pmax(1, pmin(100, round(ari * 99) + 1))
+    ifelse(is.na(ari), "grey30", label_colour_for(viridis_hex[idx]))
+  }
+
+  sweep_result |>
+    dplyr::mutate(
+      median_ari = dplyr::if_else(n_clusters_valid < 2, NA_real_, median_ari),
+      resolution_f = factor(resolution),
+      percentile_f = factor(edge_percentile, levels = rev(sort(unique(edge_percentile)))),
+      label_col = get_label_col(median_ari)
+    ) |>
+    ggplot2::ggplot(ggplot2::aes(x = resolution_f, y = percentile_f, fill = median_ari)) +
+    ggplot2::geom_tile(colour = "white", linewidth = 0.6) +
+    ggplot2::geom_text(ggplot2::aes(label = n_clusters_valid, colour = label_col), size = 5) +
+    ggplot2::scale_colour_identity() +
+    ggplot2::scale_fill_viridis_c(limits = c(0, 1), na.value = "grey85", name = "Median ARI\n(stability)") +
+    ggplot2::labs(x = "Resolution", y = "Edge-threshold percentile") +
+    ggplot2::theme_minimal(base_size = 14) +
+    ggplot2::theme(panel.grid = ggplot2::element_blank())
+}

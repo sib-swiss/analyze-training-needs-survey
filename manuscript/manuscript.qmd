@@ -20,7 +20,7 @@ execute:
   warning: false
   message: false
 abstract: |
-  Bioinformatics training providers serve highly heterogeneous audiences, an ongoing challenge sharpened by fast-evolving technologies like generative AI. Surveys can help understanding training needs, but analyzing responses in aggregate can mask within-group heterogeneity and obscure conclusions. We present a network-based clustering protocol that instead groups respondents by the similarity of their survey responses: respondents are represented as nodes in a correlation network built from Likert-type topic ratings, and community detection groups them into learner profiles that share training needs, independent of demographic labels. We demonstrate the protocol on the 2026 SIB Swiss Institute of Bioinformatics (SIB) training needs survey (n=260, March–April 2026), covering course topics, participation barriers, and format preferences.
+  Bioinformatics training providers serve highly heterogeneous audiences, an ongoing challenge sharpened by fast-evolving technologies like generative AI. Surveys can help understanding training needs, but analyzing responses in aggregate can mask within-group heterogeneity and obscure conclusions. We present a network-based clustering protocol that instead groups respondents by the similarity of their survey responses: respondents are represented as nodes in a correlation network built from Likert-type topic ratings, and community detection groups them into learner profiles that share training needs, independent of demographic labels. We demonstrate the protocol on the cross-sectional 2026 SIB Swiss Institute of Bioinformatics (SIB) training needs survey (n=260, March–April 2026), covering course topics, participation barriers, and format preferences.
 
   We identified four thematically distinct, interpretable learner profiles — AI and data, infectious disease genomics, functional genomics, and biochemistry, imaging & AI — each with topic priorities, barriers, and format preferences that remain hidden in an aggregate analysis: one topic ranked among the top overall training needs dropped far down the list within one profile, while a topic of only moderate overall priority was the single most-needed topic within another. Across all profiles, AI/LLM skills and reproducible data practices were in high demand, whereas AI-assisted learning was, unexpectedly, the least preferred format, pointing to a preference for human-led instruction. Because the protocol depends only on a shared Likert scale rather than any specific topic set, it is directly reusable for other training-needs assessments, and we provide the full, tested implementation to support this reuse. Integrating these profiles into curriculum design lets training providers target topic selection, format, and barrier mitigation to each group rather than a single aggregate curriculum.
 
@@ -56,6 +56,11 @@ survey_results <- readxl::read_excel(excel_path)
 
 # remove leading/trailing whitespace from column names
 colnames(survey_results) <- str_trim(colnames(survey_results))
+
+# one respondent entered the free-text country as "Suisse"
+survey_results$`In which country do you work?`[
+  survey_results$`In which country do you work?` %in% "Suisse"
+] <- "Switzerland"
 
 survey_results$region <- ifelse(
   survey_results$`In which country do you work?` == "Switzerland",
@@ -187,23 +192,25 @@ This paper describes a data-driven framework for understanding training needs ba
 
 The SIB training needs survey was designed to collect information using mostly multiple-choice and Likert-type questions. All survey questions, and anonymized responses, can be found in Supplementary Data 1. At its core, the questionnaire evaluated course topics, barriers and formats using 5-point Likert-type scales:
 
-* Training needs: Respondents evaluated their training needs for detailed sub-topics nested within five global computational domains: *Omics analysis*, *Computational methods and AI*, *Data management and knowledge representation*, *Biomedicine and pathogens*, and *Biodiversity and Ecology*, which were quantified using an ordinal scale ranging from 'Not needed' to 'Absolutely essential'.
+* Training needs: Respondents evaluated their training needs for 33 topics nested within five global computational domains: *Omics analysis*, *Computational methods and AI*, *Data management and knowledge representation*, *Biomedicine and pathogens*, and *Biodiversity and Ecology*, which were quantified using an ordinal scale ranging from 'Not needed' to 'Absolutely essential'.
 * Perceived participation barriers: Participation barriers like course fees, travel distance, timing constraints, and prerequisite alignment were quantified using an ordinal scale ranging from 'No barrier' to 'Critical barrier'. 
 * Preferred learning formats: Delivery formats like webinars, bring your own data, problem-based learning, multi-day intensive courses, self-paced e-learning, and AI-assisted learning were quantified using an ordinal scale ranging from 'Strongly dislike' to 'Strongly like'.
 
 Demographic data were also collected through multiple-choice questions to characterize the respondent pool: career stage, geographic demographics (working country and Swiss canton), organization type (Academia, Healthcare, Industry, Non-profit), and historical interaction (time elapsed since attending their last SIB training course).
 
-The survey was distributed through the SIB training mailing list, the SIB network, various international communities (among which ELIXIR (https://elixir-europe.org/) and Life Science Trainers (https://lifescitrainers.org/)) and social media. The survey was open for responses for a period of 6 weeks, between March 17th and April 30th 2026, and participation was voluntary and anonymous.
+The survey was created and distributed through Microsoft Forms. It was pre-tested internally with people that had not seen the survey before to ensure clarity and relevance of the questions. Convenience sampling was used by distributing the survey through the SIB training mailing list, the SIB network, various international communities (among which ELIXIR (https://elixir-europe.org/) and Life Science Trainers (https://lifescitrainers.org/)) and social media. The survey was cross-sectional and open for responses for a period of 6 weeks, between March 17th and April 30th 2026, and participation was voluntary and anonymous.
+
+This manuscript follows the Consensus-Based Checklist for Reporting of Survey Studies (CROSS) [@sharma_consensusbased_2021]; the completed checklist is provided as a supplement.
 
 ### Data preprocessing and missing value handling
 
-For the questions on training needs, respondents were explicitly permitted to skip topics that were not relevant to their work. Consequently, non-responses within the training needs questions were treated as meaningful omissions, i.e. 'not relevant'. To preserve the complete respondent pool and avoid the biases, missing values were therefore imputed with the minimum ordinal score of 1, corresponding to a *"Not needed"* response. All data analysis steps were implemented in R ([@rcoreteam_r_2026]; version 4.3.1) using the packages dplyr [@wickham_dplyr_2026] for data manipulation and ggplot2 [@wickham_ggplot2_2016] for visualization. All code can be found on GitHub (https://github.com/sib-swiss/analyze-training-needs-survey/) and Zenodo (https://zenodo.org/records/20446763). 
+All questions were mandatory, except for the Likert-type training needs questions. For these questions, respondents were explicitly permitted to skip topics that were not relevant to their work. Consequently, non-responses within the training needs questions were treated as meaningful omissions, i.e. 'not relevant'. To preserve the complete respondent pool and avoid the biases, missing values were therefore imputed with the minimum ordinal score of 1, corresponding to a *"Not needed"* response. All data analysis steps were implemented in R ([@rcoreteam_r_2026]; version 4.3.1) using the packages dplyr [@wickham_dplyr_2026] for data manipulation and ggplot2 [@wickham_ggplot2_2016] for visualization. All code can be found on GitHub (https://github.com/sib-swiss/analyze-training-needs-survey/) and Zenodo (https://zenodo.org/records/20446763). 
 
 ### Graph-based network and community detection
 
-To define clusters of participants without relying on pre-existing demographic labels, we modeled the survey respondents using network analysis (@fig-cluster-workflow). In this network, each individual respondent is represented as a single node. For every possible pair of respondents, we calculated the Pearson correlation coefficient based on their responses across all training sub-topics. This score reflects the similarity in their training needs. These similarity scores form the connections (edges) between nodes, where the weight of the connection represents the strength of the positive correlation between those two responses. To eliminate weak background noise and prevent the network from becoming too dense, we filtered based on a threshold of the Pearson correlation coefficient, pruning any connection falling below it. Unsupervised clustering of the filtered respondent network was then performed using the Leiden community detection algorithm [@traag_louvain_2019]. The network analysis and community detection was conducted using the igraph package in R [@csardi_igraph_2026].
+To define clusters of participants without relying on pre-existing demographic labels, we modeled the survey respondents using network analysis (@fig-cluster-workflow). In this network, each individual respondent is represented as a single node. For every possible pair of respondents, we calculated Spearman's rank correlation coefficient based on their responses across all training sub-topics. We chose a rank-based correlation because Likert-type scores are ordinal, so the distances between answer categories cannot be assumed to be equal. This score reflects the similarity in their training needs. These similarity scores form the connections (edges) between nodes, where the weight of the connection represents the strength of the positive correlation between those two responses. To eliminate weak background noise and prevent the network from becoming too dense, we filtered based on a threshold of the Spearman correlation coefficient, pruning any connection falling below it. Unsupervised clustering of the filtered respondent network was then performed using the Leiden community detection algorithm [@traag_louvain_2019]. The network analysis and community detection was conducted using the igraph package in R [@csardi_igraph_2026].
 
-We evaluated stability by resampling 80% of respondents over 100 iterations, reran the full network-construction and clustering procedure on each subsample, and compared the resulting partition to the full-data clustering (restricted to the subsampled respondents) using the Adjusted Rand Index (ARI), which ranges from 0 (chance-level agreement) to 1 (identical partitions). We swept this stability score over a grid of edge-threshold percentiles (50th–90th) and resolutions (0.5–2), restricting the comparison to configurations yielding a comparable number of interpretable clusters (excluding clusters of 5 or fewer respondents). 
+We evaluated stability by resampling 80% of respondents over 100 iterations, reran the full network-construction and clustering procedure on each subsample, and compared the resulting partition to the full-data clustering (restricted to the subsampled respondents) using the Adjusted Rand Index (ARI), which ranges from 0 (chance-level agreement) to 1 (identical partitions). We swept this stability score over a grid of edge-threshold percentiles (50th–90th) and resolutions (0.5–2), restricting the comparison to configurations yielding a comparable number of interpretable clusters (excluding clusters of 5 or fewer respondents).
 
 ```{mermaid}
 %%| label: fig-cluster-workflow
@@ -218,7 +225,7 @@ graph TD
 
     %% Nodes
     A[SURVEY RESPONDENT POOL]
-    B(Pearson Pairwise Correlation)
+    B(Spearman Pairwise Correlation)
 
     subgraph SWEEP [Parameter sweep: repeated per candidate percentile x resolution]
         direction TB
@@ -255,7 +262,7 @@ graph TD
 
 ### Survey data
 
-A total of 260 responses were gathered, of which 175 (67.3%) were from Switzerland (@fig-demographics A). Most respondents from Switzerland were spread across six cantons that all have a large university (@fig-demographics B). Most respondents were working in academia (n = 215, 82.7%; @fig-demographics C). The career stage was distributed across academic professions (@fig-demographics D), with a majority of PhD candidates (n = 77, 26.6%) and senior scientists/PIs (n = 67, 25.7%).
+A total of 260 responses were gathered, of which 176 (67.7%) were from Switzerland (@fig-demographics A). Most respondents from Switzerland were spread across six cantons that all have a large university (@fig-demographics B). Most respondents were working in academia (n = 215, 82.7%; @fig-demographics C). The career stage was distributed across academic professions (@fig-demographics D), with a majority of PhD candidates (n = 77, 26.6%) and senior scientists/PIs (n = 67, 25.7%).
 
 ```{r}
 #| label: fig-demographics
@@ -407,11 +414,11 @@ ggsave(
 ### Graph-based clustering of course preference responses
 
 To group respondents based on their training needs, we constructed a network where nodes represent respondents and edges represent the similarity of their training preferences. 
-We chose the clustering configuration by sweeping edge-threshold percentile (50th–90th) and resolution (0.5–2). To assess how sensitive this partition is to which respondents happen to be surveyed, we repeated the clustering procedure on 100 random 80% subsamples of respondents and compared each resulting partition to the full-data clustering using the Adjusted Rand Index (ARI; @fig-parameter-sweep). The highest agreement was found for the combination 60th percentile / resolution 1 (median ARI = 0.93, range 0.92–0.93), close to what would indicate a fully reproducible partition. Recovery was similarly high and consistent across learner profiles (@tbl-cluster-stability).
+We chose the clustering configuration by sweeping edge-threshold percentile (50th–90th) and resolution (0.5–2). To assess how sensitive this partition is to which respondents happen to be surveyed, we repeated the clustering procedure on 100 random 80% subsamples of respondents and compared each resulting partition to the full-data clustering using the Adjusted Rand Index (ARI; @fig-parameter-sweep). Among configurations yielding at least two clusters, the highest agreement was found for the combination 60th percentile / resolution 1 (median ARI = 0.87, range 0.50–0.91), indicating a largely reproducible partition. Recovery was high for Clusters 1–3 (median recovery ≥ 0.98) and somewhat lower for Cluster 4 (median recovery 0.87; @tbl-cluster-stability).
 
 ```{r}
 #| label: fig-parameter-sweep
-#| fig-cap: "Resampling stability (median Adjusted Rand Index across 100 80%-subsample iterations) across a grid of edge-threshold percentiles and resolutions, using Leiden community detection. Numbers show the count of clusters retaining more than 5 respondents at each setting; grey tiles indicate settings where the partition collapsed to a single cluster in some resampling iterations, making the Adjusted Rand Index undefined."
+#| fig-cap: "Resampling stability (median Adjusted Rand Index across 100 80%-subsample iterations) across a grid of edge-threshold percentiles and resolutions, using Leiden community detection. Numbers show the count of clusters retaining more than 5 respondents at each setting; grey tiles indicate settings yielding fewer than two such clusters, or where the partition collapsed to a single cluster in some resampling iterations; in both cases the Adjusted Rand Index is not meaningful."
 #| fig-height: 4.5
 
 sweep_result <- suppressWarnings(sweep_cluster_parameters(
@@ -427,26 +434,7 @@ sweep_result <- suppressWarnings(sweep_cluster_parameters(
   seed = 20260511
 ))
 
-viridis_hex <- scales::viridis_pal()(100)
-get_label_col <- function(ari) {
-  idx <- pmax(1, pmin(100, round(ari * 99) + 1))
-  ifelse(is.na(ari), "grey30", label_colour_for(viridis_hex[idx]))
-}
-
-p <- sweep_result |>
-  dplyr::mutate(
-    resolution_f = factor(resolution),
-    percentile_f = factor(edge_percentile, levels = rev(sort(unique(edge_percentile)))),
-    label_col = get_label_col(median_ari)
-  ) |>
-  ggplot2::ggplot(ggplot2::aes(x = resolution_f, y = percentile_f, fill = median_ari)) +
-  ggplot2::geom_tile(colour = "white", linewidth = 0.6) +
-  ggplot2::geom_text(ggplot2::aes(label = n_clusters_valid, colour = label_col), size = 5) +
-  ggplot2::scale_colour_identity() +
-  ggplot2::scale_fill_viridis_c(limits = c(0, 1), na.value = "grey85", name = "Median ARI\n(stability)") +
-  ggplot2::labs(x = "Resolution", y = "Edge-threshold percentile") +
-  ggplot2::theme_minimal(base_size = 14) +
-  ggplot2::theme(panel.grid = ggplot2::element_blank())
+p <- plot_sweep_heatmap(sweep_result)
 
 print(p)
 
@@ -585,7 +573,7 @@ ggsave(
 )
 ```
 
-These learner profiles can be further characterized based on demographic characteristics (@fig-cluster-pie-career; Supplementary Figure 1-3), barriers to participation (Supplementary Figure 4), and preferred learning formats (Supplementary Figure 5). Such analyses can help training providers design targeted curricula that address the specific needs of each profile. For example, the 'AI and data' profile (Cluster 1) has the highest proportion of early-career scientists (PhD candidates and postdoctoral researchers; @fig-cluster-pie-career; 51%) and the highest proportion of respondents from Switzerland (Supplementary Figure 2; 78%), while the 'Functional genomics' profile (Cluster 3) has the highest proportion of senior scientists (32%; @fig-cluster-pie-career) and respondents from outside of Switzerland (38%). These differences in demographics can inform the design of training programs that are tailored to the specific needs and preferences of each learner profile.
+These learner profiles can be further characterized based on demographic characteristics (@fig-cluster-pie-career; Supplementary Figure 1-3), barriers to participation (Supplementary Figure 4), and preferred learning formats (Supplementary Figure 5). Such analyses can help training providers design targeted curricula that address the specific needs of each profile. For example, the 'AI and data' profile (Cluster 1) has the highest proportion of early-career scientists (PhD candidates and postdoctoral researchers; @fig-cluster-pie-career; 51%) and the highest proportion of respondents from Switzerland (Supplementary Figure 2; 78%), while the 'Functional genomics' profile (Cluster 3) has, together with the 'Infectious disease genomics' profile (Cluster 2), the highest proportion of senior scientists (30%; @fig-cluster-pie-career), and the highest proportion of respondents from outside of Switzerland (38%). These differences in demographics can inform the design of training programs that are tailored to the specific needs and preferences of each learner profile.
 
 ```{r}
 #| label: cluster-pie-helpers
@@ -613,8 +601,7 @@ cluster_demo <- survey_results |>
 cluster_demo <- cluster_demo |>
   dplyr::mutate(
     swiss_other = dplyr::case_when(
-      `In which country do you work?` %in%
-        c("Switzerland", "Suisse") ~ "Switzerland",
+      `In which country do you work?` == "Switzerland" ~ "Switzerland",
       `In which country do you work?` %in% country_choices ~ "Other",
       TRUE ~ NA_character_
     )

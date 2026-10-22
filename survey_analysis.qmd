@@ -51,6 +51,11 @@ survey_results <- readxl::read_excel(excel_path)
 # remove leading/trailing whitespace from column names
 colnames(survey_results) <- str_trim(colnames(survey_results))
 
+# one respondent entered the free-text country as "Suisse"
+survey_results$`In which country do you work?`[
+  survey_results$`In which country do you work?` %in% "Suisse"
+] <- "Switzerland"
+
 survey_results$region <- ifelse(
   survey_results$`In which country do you work?` == "Switzerland",
   "Switzerland",
@@ -1132,7 +1137,7 @@ cluster_demo <- survey_results |>
 cluster_demo <- cluster_demo |>
   dplyr::mutate(
     swiss_other = dplyr::case_when(
-      `In which country do you work?` %in% c("Switzerland", "Suisse") ~ "Switzerland",
+      `In which country do you work?` == "Switzerland" ~ "Switzerland",
       `In which country do you work?` %in% country_choices ~ "Other",
       TRUE ~ NA_character_
     )

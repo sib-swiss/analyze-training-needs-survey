@@ -14,6 +14,9 @@
 #                   modularity objective but guarantees internally connected
 #                   communities, which Louvain does not; Louvain remains
 #                   available for users who want to compare the two.
+# cor_method      : "spearman" (default) or "pearson". Spearman correlates the
+#                   ranks of the Likert scores, so it does not assume the
+#                   answer categories are evenly spaced.
 # seed            : random seed for the community-detection step
 #
 # Returns a list with the igraph object, the detected community structure,
@@ -26,9 +29,11 @@ build_cluster_network <- function(
   edge_percentile = 0.8,
   resolution = 1,
   algorithm = c("leiden", "louvain"),
+  cor_method = c("spearman", "pearson"),
   seed = 20260511
 ) {
   algorithm <- match.arg(algorithm)
+  cor_method <- match.arg(cor_method)
   course_scale <- meta_df |>
     dplyr::filter(main_question %in% topic_questions) |>
     dplyr::pull(scale) |>
@@ -58,8 +63,14 @@ build_cluster_network <- function(
   # lack of interest in the topic.
   course_matrix[is.na(course_matrix)] <- 1
 
-  # Pairwise respondent correlation network. NAs are handled pairwise.
-  respondent_cor <- stats::cor(t(course_matrix), use = "pairwise.complete.obs")
+  # Pairwise respondent correlation network. No NAs remain at this point, so
+  # use = "everything" gives the same result as pairwise handling while
+  # letting Spearman rank each respondent once instead of once per pair.
+  respondent_cor <- stats::cor(
+    t(course_matrix),
+    use = "everything",
+    method = cor_method
+  )
   diag(respondent_cor) <- 0
 
   # Keep only stronger positive edges to avoid a fully connected graph.
@@ -179,11 +190,13 @@ cluster_stability <- function(
   edge_percentile = 0.8,
   resolution = 1,
   algorithm = c("leiden", "louvain"),
+  cor_method = c("spearman", "pearson"),
   subsample_frac = 0.8,
   n_iterations = 100,
   seed = 20260511
 ) {
   algorithm <- match.arg(algorithm)
+  cor_method <- match.arg(cor_method)
   set.seed(seed)
   all_ids <- reference_assignments$respondent_id
   n_sample <- floor(subsample_frac * length(all_ids))
@@ -201,6 +214,7 @@ cluster_stability <- function(
       edge_percentile = edge_percentile,
       resolution = resolution,
       algorithm = algorithm,
+      cor_method = cor_method,
       seed = seed
     )
 
@@ -258,11 +272,13 @@ sweep_cluster_parameters <- function(
   edge_percentiles,
   resolutions,
   algorithms = "leiden",
+  cor_method = c("spearman", "pearson"),
   min_cluster_size = 5,
   subsample_frac = 0.8,
   n_iterations = 100,
   seed = 20260511
 ) {
+  cor_method <- match.arg(cor_method)
   grid <- tidyr::expand_grid(
     edge_percentile = edge_percentiles,
     resolution = resolutions,
@@ -277,6 +293,7 @@ sweep_cluster_parameters <- function(
       edge_percentile = edge_percentile,
       resolution = resolution,
       algorithm = algorithm,
+      cor_method = cor_method,
       seed = seed
     )
 
@@ -296,6 +313,7 @@ sweep_cluster_parameters <- function(
       edge_percentile = edge_percentile,
       resolution = resolution,
       algorithm = algorithm,
+      cor_method = cor_method,
       subsample_frac = subsample_frac,
       n_iterations = n_iterations,
       seed = seed
