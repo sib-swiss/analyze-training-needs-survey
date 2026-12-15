@@ -92,12 +92,6 @@ plot_likert <- function(
 	n_levels     <- length(scale_levels)
 	mid_idx      <- ceiling(n_levels / 2)
 
-	# Positive-only mode: keep only the top two levels.
-	if (positive_only) {
-		pos_levels <- tail(scale_levels, 2)
-		df <- df |> dplyr::filter(answer %in% pos_levels)
-	}
-
 	if (!is.null(split_by)) {
 		# Match against normalized column names to handle trailing non-breaking spaces.
 		norm_names <- names(survey_results) |> stringr::str_squish()

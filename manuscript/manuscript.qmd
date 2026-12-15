@@ -140,6 +140,27 @@ all_topic_questions <- c(
   "Biodiversity and Ecology: specify your training needs You can skip topics that are not relevant"
 )
 
+# Skipped training-need topics mean 'not relevant', so impute them with the
+# lowest level ("Not needed"), consistent with the clustering step. Kept
+# separate from survey_long, because build_cluster_network() does its own
+# imputation and excludes respondents who skipped every topic.
+topic_scale <- meta_df |>
+  dplyr::filter(main_question %in% all_topic_questions) |>
+  dplyr::pull(scale) |>
+  purrr::pluck(1)
+
+survey_long_topics_imputed <- survey_long |>
+  dplyr::mutate(
+    answer = dplyr::if_else(
+      main_question %in% all_topic_questions &
+        question_type == "likert" &
+        !is.na(sub_question) &
+        is.na(answer),
+      topic_scale[1],
+      answer
+    )
+  )
+
 sib_course_values <- c(
   "I have never attended a SIB course",
   "More than a year ago",
@@ -204,7 +225,7 @@ This manuscript follows the Consensus-Based Checklist for Reporting of Survey St
 
 ### Data preprocessing and missing value handling
 
-All questions were mandatory, except for the Likert-type training needs questions. For these questions, respondents were explicitly permitted to skip topics that were not relevant to their work. Consequently, non-responses within the training needs questions were treated as meaningful omissions, i.e. 'not relevant'. To preserve the complete respondent pool and avoid the biases, missing values were therefore imputed with the minimum ordinal score of 1, corresponding to a *"Not needed"* response. All data analysis steps were implemented in R ([@rcoreteam_r_2026]; version 4.3.1) using the packages dplyr [@wickham_dplyr_2026] for data manipulation and ggplot2 [@wickham_ggplot2_2016] for visualization. All code can be found on GitHub (https://github.com/sib-swiss/analyze-training-needs-survey/) and Zenodo (https://zenodo.org/records/20446763). 
+All questions were mandatory, except for the Likert-type training needs questions. For these questions, respondents were explicitly permitted to skip topics that were not relevant to their work. Consequently, non-responses within the training needs questions were treated as meaningful omissions, i.e. 'not relevant'. To preserve the complete respondent pool and avoid the biases, missing values were therefore imputed with the minimum ordinal score of 1, corresponding to a *"Not needed"* response, both for the descriptive analyses and for the clustering. Two respondents who skipped all training-need topics were excluded from the clustering, because their similarity to other respondents is undefined. All data analysis steps were implemented in R ([@rcoreteam_r_2026]; version 4.3.1) using the packages dplyr [@wickham_dplyr_2026] for data manipulation and ggplot2 [@wickham_ggplot2_2016] for visualization. All code can be found on GitHub (https://github.com/sib-swiss/analyze-training-needs-survey/) and Zenodo (https://zenodo.org/records/20446763). 
 
 ### Graph-based network and community detection
 
@@ -338,13 +359,13 @@ ggsave(
 print(p)
 ```
 
-For a wide range of pre-defined course topics, the respondents were asked to indicate their training needs on a 5-point Likert scale. The overall distribution of responses is shown in @fig-likert-combined A, which indicates that the majority of respondents expressed a need for training in AI-related topics, FAIR data and computational methods, as well as in integrating imaging with omics data. In contrast, topics related to e.g. transposable elements analysis and 16S sequencing data analysis were generally considered as less needed. 
+For a wide range of pre-defined course topics, the respondents were asked to indicate their training needs on a 5-point Likert scale. The overall distribution of responses is shown in @fig-likert-combined A, which indicates that the most needed topics were related to AI, FAIR data and reproducible computational practices. In contrast, topics related to e.g. transposable elements analysis and 16S sequencing data analysis were generally considered as less needed. 
 
 ```{r}
 #| label: fig-likert-preferences
 
 p_topic <- plot_likert(
-  survey_long,
+  survey_long_topics_imputed,
   all_topic_questions,
   counts = FALSE,
   labels = TRUE
@@ -394,7 +415,7 @@ p_formats <- plot_likert(
 
 ```{r}
 #| label: fig-likert-combined
-#| fig-cap: "Overall responses of training needs, barriers and format preferences. (A) Training needs. (B) Barriers to participation in SIB courses. (C) Preferred learning formats. The topics, barriers and formats are ordered by the proportion of respondents who indicated that they needed the topic, that the factor was not a barrier, or that they liked the format, respectively. Only percentages over 15% are shown. Some original answers were abbreviated for visualization purposes. For the full answers, please refer to Supplementary Data 1 & 2."
+#| fig-cap: "Overall responses of training needs, barriers and format preferences. (A) Training needs. (B) Barriers to participation in SIB courses. (C) Preferred learning formats. The topics, barriers and formats are ordered by the proportion of respondents who indicated that they needed the topic, that the factor was not a barrier, or that they liked the format, respectively. Skipped training-need topics were counted as 'Not needed'. Only percentages over 15% are shown. Some original answers were abbreviated for visualization purposes. For the full answers, please refer to Supplementary Data 1 & 2."
 #| fig-width: 12
 #| fig-height: 10
 p <- (p_topic | (p_barriers / p_formats + plot_layout(guides = 'auto'))) +plot_layout(guides = 'collect') +
@@ -407,7 +428,7 @@ ggsave(
   p,
   width = 12,
   height = 10,
-  dpi = 600
+  dpi = 400
 )
 ```
 
@@ -487,7 +508,7 @@ stability_result <- cluster_stability(
 
 ```{r}
 #| label: tbl-cluster-stability
-#| tbl-cap: "Per-cluster recovery under resampling: for each learner-profile cluster, the fraction of its (sampled) members assigned to a single most-common cluster across 100 80%-subsample iterations."
+#| tbl-cap: "Per-cluster recovery under resampling: for each learner-profile cluster, the number of respondents (n) and the fraction of its (sampled) members assigned to a single most-common cluster across 100 80%-subsample iterations."
 
 stability_result$purity |>
   dplyr::filter(cluster_ref %in% paste("Cluster", 1:4)) |>
@@ -499,7 +520,11 @@ stability_result$purity |>
     .groups = "drop"
   ) |>
   dplyr::rename(cluster = cluster_ref) |>
-  dplyr::select(cluster, `median recovery`, `min recovery`, `max recovery`) |>
+  dplyr::left_join(
+    cluster_assignments |> dplyr::count(cluster, name = "n"),
+    by = "cluster"
+  ) |>
+  dplyr::select(cluster, n, `median recovery`, `min recovery`, `max recovery`) |>
   knitr::kable()
 ```
 
@@ -539,21 +564,47 @@ survey_long_cluster <- survey_long |>
 
 ```{r}
 #| label: fig-topics-by-cluster
-#| fig-cap: "The top 10 most liked topics are shown for each cluster, indicating that each cluster has distinct training needs. Only the answers \"Very needed\" (light blue) and \"Absolutely essential\" (dark blue) are shown. The numbers in the bars represent the count of respondents within the respective cluster selecting the answer. (A) Cluster 1: AI and data. (B) Cluster 2: Infectious disease genomics. (C) Cluster 3: Functional genomics. (D) Cluster 4: Biochemistry, imaging & AI. Some topics have been abbreviated for clarity; the full topic names presented to the respondents can be found in Supplementary Data 2."
-#| fig-height: 8
+#| fig-cap: "The top 10 most liked topics are shown for each cluster, indicating that each cluster has distinct training needs. Only the answers \"Very needed\" (light blue) and \"Absolutely essential\" (dark blue) are shown. The numbers in the bars represent the percentage of respondents within the respective cluster selecting the answer, with skipped topics counted as 'Not needed'; n is the number of respondents in the cluster. (A) Cluster 1: AI and data. (B) Cluster 2: Infectious disease genomics. (C) Cluster 3: Functional genomics. (D) Cluster 4: Biochemistry, imaging & AI. Some topics have been abbreviated for clarity; the full topic names presented to the respondents can be found in Supplementary Data 2."
+#| fig-width: 10
+#| fig-height: 8.5
+
+# percentages use all cluster members as denominator, so use the imputed
+# topic answers (skipped = "Not needed"), as in the overall training needs
+survey_long_topics_cluster <- survey_long_topics_imputed |>
+  dplyr::inner_join(cluster_lookup, by = "respondent_id")
+
+cluster_sizes <- cluster_lookup |>
+  dplyr::count(cluster)
 
 plot_list <- list()
 for (cl in valid_clusters) {
-  # cl_title <- if (cl %in% names(cluster_title_map)) cluster_title_map[[cl]] else cl
+  cl_title <- if (cl %in% names(cluster_title_map)) {
+    paste0(cl, ": ", cluster_title_map[[cl]])
+  } else {
+    cl
+  }
+  cl_n <- cluster_sizes$n[cluster_sizes$cluster == cl]
 
   p <- plot_likert(
-    survey_long_cluster |> dplyr::filter(cluster == cl),
+    survey_long_topics_cluster |> dplyr::filter(cluster == cl),
     all_topic_questions,
-    counts = TRUE,
+    counts = FALSE,
     labels = TRUE,
     positive_only = TRUE,
-    top_n_sub_questions = 10
-  )
+    top_n_sub_questions = 10,
+    label_threshold = 0.09
+  ) +
+    ggplot2::scale_x_continuous(
+      labels = scales::percent,
+      limits = c(0, 0.8),
+      breaks = seq(0, 0.8, by = 0.2),
+      expand = ggplot2::expansion(mult = c(0, 0.02))
+    ) +
+    ggplot2::labs(title = paste0(cl_title, "\n(n = ", cl_n, ")")) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(size = 10),
+      plot.title.position = "plot"
+    )
 
   plot_list[[cl]] <- p
 }
@@ -567,8 +618,8 @@ print(p)
 ggsave(
   here::here("manuscript", "figures", "main_text", "fig5.jpg"),
   p,
-  width = 8,
-  height = 8,
+  width = 10,
+  height = 8.5,
   dpi = 600
 )
 ```
@@ -776,7 +827,7 @@ The majority of respondents were working in Switzerland as an academic researche
 
 #### A clear need for skills in AI and reproducible research
 
-From the complete pool of survey results, it becomes clear that there is a demand for training on using (generative) AI and LLMs. Four of the possible topics related to AI/LLM skills and all four of them were in the top six of most needed topics. The two courses that were indicated as most needed were on how to use AI effectively: "AI-assisted coding and analysis", and "Using large language models (LLM) for biomedical knowledge extraction". A little bit less needed was the topic "Advanced AI techniques (agentic AI, MCP and RAGs)", which is more related to developing AI tools. This shows that most respondents are aware of the potential of the use AI and LLMs in their daily work in bioinformatics, but there is a need for training on it. This perceived skill gap in AI and LLMs is a known barrier for the adoption and responsible use of AI in general [@sidhu_ai_2024; @wen_bin_goh_rethinking_2026], and it is reassuring to see that the respondents are aware of this gap and are interested in learning more about it, particularly in the 'AI and data' profile (Cluster 1).
+From the complete pool of survey results, it becomes clear that there is a demand for training on using (generative) AI and LLMs. Four of the possible topics were related to AI/LLM skills, and all four of them were among the seven most needed topics. The two courses that were indicated as most needed were on how to use AI effectively: "AI-assisted coding and analysis", and "Using large language models (LLM) for biomedical knowledge extraction". A little bit less needed was the topic "Advanced AI techniques (agentic AI, MCP and RAGs)", which is more related to developing AI tools. This shows that most respondents are aware of the potential of the use AI and LLMs in their daily work in bioinformatics, but there is a need for training on it. This perceived skill gap in AI and LLMs is a known barrier for the adoption and responsible use of AI in general [@sidhu_ai_2024; @wen_bin_goh_rethinking_2026], and it is reassuring to see that the respondents are aware of this gap and are interested in learning more about it, particularly in the 'AI and data' profile (Cluster 1).
 
 The survey also revealed that there is a demand for training on FAIR data management and reproducible research, with "Making bioinformatics workflows findable and citable" and "Sharing and reusing life science data" as 3rd and 4th most needed respectively. This shows awareness of a need for learning about open and reproducible research practices amongst most respondents, which corresponds with earlier findings regarding perceptions on FAIR data practices [@kersloot_perceptions_2022], and its challenges [@martinez-garcia_fair_2023]. 
 
@@ -792,7 +843,7 @@ Respondents particularly liked short interactive live course formats, and combin
 
 #### Learner profiles characterize heterogeneous training bioinformatics needs
 
-By using graph-based clustering of the answers on training topics, we got a much more granular view, revealing insights that would otherwise remain hidden. For example, the topic "Using large language models (LLM) for biomedical knowledge extraction" was ranked 2nd most needed by the complete pool of respondents. Within the clusters, though, it ranked well inside the top 10 for three of the four learner profiles, but not for the 'Infectious disease genomics' profile (Cluster 2). This shows that organising a course on this topic would serve the primary needs of most learner profiles, but only partly those of Cluster 2's respondents. The reverse also occurs. The topic "Phylogenetics data analysis" ranked 15th among the complete pool of respondents, suggesting a moderate to low priority. Within the 'Infectious disease genomics' profile (Cluster 2), however, it was the single most needed topic. Since the number of respondents was fairly evenly distributed across clusters, each learner profile deserves similar attention when designing a curriculum that matches these heterogeneous training needs. Organising courses around profile-specific topics, rather than relying on the aggregate ranking alone, would therefore better serve substantial groups of respondents.
+By using graph-based clustering of the answers on training topics, we got a much more granular view, revealing insights that would otherwise remain hidden. For example, the topic "Using large language models (LLM) for biomedical knowledge extraction" was ranked 2nd most needed by the complete pool of respondents. Within the clusters, though, it ranked well inside the top 10 for three of the four learner profiles, but not for the 'Infectious disease genomics' profile (Cluster 2). This shows that organising a course on this topic would serve the primary needs of most learner profiles, but only partly those of Cluster 2's respondents. The reverse also occurs. The topic "Phylogenetics data analysis" ranked 17th among the complete pool of respondents, suggesting a moderate to low priority. Within the 'Infectious disease genomics' profile (Cluster 2), however, it was the single most needed topic. Since the number of respondents was fairly evenly distributed across clusters, each learner profile deserves similar attention when designing a curriculum that matches these heterogeneous training needs. Organising courses around profile-specific topics, rather than relying on the aggregate ranking alone, would therefore better serve substantial groups of respondents.
 
 The learner profiles also enable a more targeted approach to address barriers to participation, learning formats and demographics. For example, a large proportion of respondents in the 'Functional genomics' profile (Cluster 3) indicated that distance to the course location is a barrier, and only a small proportion indicated that course fees are a barrier. On the contrary, a large proportion of respondents in the 'Infectious disease genomics' profile (Cluster 2) indicated that course fees are a barrier, and distance was the second most frequently indicated barrier. For curriculum design, this could suggest to focus on paid online multi-day courses for the 'Functional genomics' profile, and free webinars for the 'Infectious disease genomics' profile. This shows that these differences in barriers, preferred formats and demographics can inform the design of training programs that are tailored to the specific needs and preferences of each learner profile.
 
